@@ -1,0 +1,1015 @@
+<!DOCTYPE html>
+<!-- ברירת המחדל היא אנגלית LTR -->
+<html lang="en" dir="ltr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- הכותרת תתעדכן דינמית -->
+    <title>Snowboard Gear Finder - Freeride</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'bg-main': '#0D0D0D', 
+                        'card-bg': '#1A1A1A', 
+                        'accent-primary': '#4B5563', 
+                        'accent-secondary': '#A0AEC0', 
+                        'action-green': '#10B981', 
+                        'gemini-magenta': '#FF0099', 
+                        'text-light': '#F3F4F6', 
+                        'snow-light': '#F8FAFC',
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    boxShadow: {
+                        'subtle': '0 4px 6px -1px rgba(0, 0, 0, 0.5), 0 2px 4px -1px rgba(0, 0, 0, 0.06)',
+                    },
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            min-height: 100vh;
+        }
+        input[type=number]::-webkit-inner-spin-button,
+        input[type=number]::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        .uppercase-header {
+             letter-spacing: 0.1em;
+             font-weight: 700;
+        }
+        .board-profile-image {
+            max-width: 100%;
+            height: auto;
+            border-radius: 4px;
+            margin-top: 12px;
+            border: 1px solid #4B5563; 
+            box-shadow: 0 0 5px rgba(0, 0, 0, 0.5);
+        }
+        .board-mock-visual {
+            background-color: #0D0D0D;
+            border: 1px solid #4B5563;
+            border-radius: 4px;
+            height: 120px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.75rem;
+            color: #A0AEC0;
+            text-align: center;
+            margin-bottom: 1rem;
+        }
+        /* כפתור שפה פעיל */
+        .lang-btn.active {
+            color: #10B981;
+            font-weight: 700;
+            border-bottom: 2px solid #10B981;
+        }
+    </style>
+
+    <!-- בלוק סקריפט יחיד המטפל ב-Firebase ובלוגיקת האתר -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, getDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        
+        // --- הגדרות גלובליות ---
+        const API_KEY = "";
+        const DEEP_DIVE_API_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${API_KEY}`;
+        const IMAGE_API_URL = `https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key=${API_KEY}`;
+        
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-snowboard-app';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        let db, auth, userId = 'loading';
+        let isAuthReady = false;
+        let lastRecommendedBoard = null;
+        
+        // --- 1. מילון תרגום (i18n) ---
+        let currentLanguage = localStorage.getItem('snowboardFinderLang') || 'en'; // אנגלית כברירת מחדל
+
+        const translations = {
+            en: {
+                // Meta
+                title: "Snowboard Gear Finder - Freeride",
+                dir: "ltr",
+                // Hero
+                heroTitle: "FREE RIDE",
+                heroSubtitle: "Where gear meets the mountain.",
+                // Header
+                headerTitle: "The Complete Gear Guide",
+                headerSubtitle: "Find Your Gear DNA",
+                uidLabel: "UID:",
+                uidLoading: "...Authenticating...",
+                // Form Section
+                formTitle: "1. Rider Profile",
+                weightPlaceholder: "Weight (kg)",
+                heightPlaceholder: "Height (cm)",
+                shoePlaceholder: "Shoe Size (EU)",
+                skillLabel: "Riding Level",
+                styleLabel: "Preferred Style",
+                genderLabel: "Gender",
+                // Form Options
+                skillOptions: {
+                    beginner: "Beginner",
+                    intermediate: "Intermediate",
+                    advanced: "Advanced",
+                    expert: "Expert"
+                },
+                styleOptions: {
+                    "all-mountain": "All-Mountain",
+                    freeride: "Freeride",
+                    park: "Park/Freestyle",
+                    carving: "Carving"
+                },
+                genderOptions: {
+                    Unisex: "Unisex / Male",
+                    Female: "Female (Women's Specific)"
+                },
+                // Form Buttons
+                findGearBtn: "FIND YOUR GEAR",
+                saveProfileBtn: "Save",
+                loadProfileBtn: "Load",
+                // Results Section
+                resultsTitle: "🎯 Your Winning Setup",
+                resultsDefault: "Your gear recommendations will appear here.",
+                resultsLoading: "Calculating recommendations...",
+                // Card Labels
+                cardBoard: "Snowboard",
+                cardBindings: "Bindings",
+                cardBoots: "Boots",
+                boardLength: "Recommended Length",
+                boardStyle: "Style",
+                boardFlex: "Flex",
+                boardProfile: "Board Profile",
+                bindingSize: "Recommended Size",
+                bindingStiffness: "Stiffness",
+                bootSize: "Recommended Size",
+                bootFlex: "Flex",
+                modelNotFound: "Not Found",
+                // Gemini Buttons
+                deepDiveBtn: "✨ Custom Deep Dive Analysis",
+                termExplainerTitle: "✨ Technical Term Explainer",
+                // Messages
+                authSuccess: "Authentication successful.",
+                authAnonymous: "Anonymous",
+                authWaiting: "Please wait for authentication before saving.",
+                profileSaved: "Profile saved successfully! 💾",
+                profileLoaded: "Profile loaded successfully. 🏂",
+                profileErrorSave: "Error saving profile: ",
+                profileErrorLoad: "Error loading profile: ",
+                profileNotFound: "No saved profile found. Please fill in your data.",
+                formError: "Please fill in weight, height, and shoe size correctly.",
+                deepDiveError: "Cannot perform deep dive, no recommended gear found.",
+                deepDiveLoading: "Loading advanced analysis...",
+                deepDiveApiError: "Error loading analysis. Server did not respond.",
+                deepDiveApiHttpError: "HTTP error! status: ",
+                deepDiveApiStructError: "Invalid response structure from API.",
+                deepDiveApiRetryError: "Max retries reached. Please try again later.",
+                apiConnectingError: "Error connecting to the server. Please try again.",
+                imgLoading: "Generating profile drawing...",
+                imgErrorCreate: "Error creating image.",
+                imgErrorLoad: "Error loading drawing: Exceeded limits.",
+                termLoading: "Generating explanation...",
+                termError: "Error: Could not get explanation.",
+                termApiError: "An error occurred while loading the explanation. Please try again.",
+                // Board Visuals
+                boardMockup: "DESIGN MOCKUP",
+                boardProfileDrawing: "Technical Profile Drawing:",
+                boardProfileLoading: "Loading drawing...",
+                // API Prompts (MUST be in English)
+                deepDiveSystemPrompt: "You are an expert snowboard guide with deep knowledge of gear physics. Analyze the rider's personal data (including gender, which affects board design) and the gear suggested. Write a compelling, technical deep-dive (max 150 words) explaining *why* this specific model (including its length, flex, and profile) is the perfect match for their profile. The answer *must* be in English. It should cover stability, maneuverability, edge hold, and float based on their level and weight. Present as a continuous text paragraph.",
+                deepDiveUserQuery: (profile) => `Perform a deep dive analysis for the following rider profile and gear recommendation: ${profile}`,
+                explainTermSystemPrompt: (skill) => `You are a friendly, expert snowboard instructor. Explain the following technical term in 50 words or less. Adjust the explanation for the rider's level: ${skill}. Use simple, clear language. The answer *must* be in English.`,
+                explainTermUserQuery: (term) => `Explain the term: ${term}`,
+                imageGenPrompt: (profile) => `Minimalist, side profile line art illustration of a snowboard profile named: ${profile}. Use only black and white colors with subtle teal lines. Show the snow line (flat base). The image should clearly show the camber, rocker, or hybrid shape. No text, clean vector graphic style.`
+            },
+            he: {
+                // Meta
+                title: "מדריך ציוד סנובורד - פרירייד",
+                dir: "rtl",
+                // Hero
+                heroTitle: "FREE RIDE",
+                heroSubtitle: "היכן שהציוד פוגש את ההר.",
+                // Header
+                headerTitle: "מדריך הציוד המלא",
+                headerSubtitle: "מצא את ה-DNA של הציוד שלך",
+                uidLabel: "מזהה:",
+                uidLoading: "...מבצע אימות...",
+                // Form Section
+                formTitle: "1. פרופיל גולש",
+                weightPlaceholder: "משקל (קג')",
+                heightPlaceholder: "גובה (סמ')",
+                shoePlaceholder: "מידת נעל (EU)",
+                skillLabel: "רמת גלישה",
+                styleLabel: "סגנון מועדף",
+                genderLabel: "מגדר",
+                // Form Options
+                skillOptions: {
+                    beginner: "מתחיל",
+                    intermediate: "ביניים",
+                    advanced: "מתקדם",
+                    expert: "מומחה"
+                },
+                styleOptions: {
+                    "all-mountain": "אול-מאונטן",
+                    freeride: "פרירייד",
+                    park: "פארק/פריסטייל",
+                    carving: "קרבינג"
+                },
+                genderOptions: {
+                    Unisex: "Unisex / גבר",
+                    Female: "אישה (דגמים נשיים)"
+                },
+                // Form Buttons
+                findGearBtn: "מצא לי את הציוד",
+                saveProfileBtn: "שמור",
+                loadProfileBtn: "טען",
+                // Results Section
+                resultsTitle: "🎯 הציוד המנצח שלך",
+                resultsDefault: "המלצות הציוד שלך יופיעו כאן.",
+                resultsLoading: "מחשב המלצות...",
+                // Card Labels
+                cardBoard: "סנובורד",
+                cardBindings: "קשירות (BINDINGS)",
+                cardBoots: "מגפיים (BOOTS)",
+                boardLength: "אורך מומלץ",
+                boardStyle: "סגנון",
+                boardFlex: "גמישות (FLEX)",
+                boardProfile: "פרופיל בורד",
+                bindingSize: "מידה מומלצת",
+                bindingStiffness: "קשיחות",
+                bootSize: "מידה מומלצת",
+                bootFlex: "גמישות (FLEX)",
+                modelNotFound: "לא נמצא",
+                // Gemini Buttons
+                deepDiveBtn: "✨ ניתוח עומק מותאם אישית",
+                termExplainerTitle: "✨ הסבר מונח טכני",
+                // Messages
+                authSuccess: "ההתחברות הצליחה.",
+                authAnonymous: "אנונימי",
+                authWaiting: "אנא המתן לאימות לפני שמירה.",
+                profileSaved: "פרופיל גלישה נשמר בהצלחה! 💾",
+                profileLoaded: "פרופיל גלישה נטען בהצלחה. 🏂",
+                profileErrorSave: "שגיאה בשמירת הפרופיל: ",
+                profileErrorLoad: "שגיאה בטעינת הפרופיל: ",
+                profileNotFound: "לא נמצא פרופיל שמור. אנא מלא את הנתונים.",
+                formError: "אנא מלא משקל, גובה ומידת נעליים בצורה תקינה.",
+                deepDiveError: "לא ניתן לבצע ניתוח עומק, לא נמצא ציוד מומלץ.",
+                deepDiveLoading: "טוען ניתוח עומק מתקדם...",
+                deepDiveApiError: "שגיאה בטעינת הניתוח. לא התקבלה תגובה מהשרת.",
+                deepDiveApiHttpError: "שגיאת HTTP! סטטוס: ",
+                deepDiveApiStructError: "מבנה תגובה שגוי מה-API.",
+                deepDiveApiRetryError: "הגענו למגבלת הניסיונות. אנא נסה שוב מאוחר יותר.",
+                apiConnectingError: "אירעה שגיאה בחיבור לשרת. נסה שוב.",
+                imgLoading: "מייצר שרטוט פרופיל...",
+                imgErrorCreate: "שגיאה ביצירת תמונה.",
+                imgErrorLoad: "שגיאה בטעינת שרטוט: חריגה ממגבלות.",
+                termLoading: "מייצר הסבר מונח...",
+                termError: "שגיאה: לא הצלחנו לקבל הסבר.",
+                termApiError: "אירעה שגיאה בטעינת ההסבר. נסה שוב.",
+                // Board Visuals
+                boardMockup: "עיצוב דמה",
+                boardProfileDrawing: "שרטוט פרופיל טכני:",
+                boardProfileLoading: "טוען שרטוט...",
+                // API Prompts (MUST be in Hebrew)
+                deepDiveSystemPrompt: "אתה מומחה סנובורד בעל ידע רב בפיזיקה של הגלישה. נתח את הנתונים האישיים של הגולש (כולל מגדר, שמשפיע על עיצוב הבורד) ואת הציוד שהוצע לו. כתוב הסבר מעמיק, משכנע וטכני (עד 150 מילים) שמנמק מדוע הדגם הספציפי שהוצע (כולל האורך, הגמישות והפרופיל שלו) הוא ההתאמה המושלמת עבור הפרופיל שלו. התשובה חייבת להיות בעברית ועליה לכלול שיקולים של יציבות, יכולת תמרון, אחיזת קצה (Edge Hold) ויכולת ציפה בהתאם לרמה ולמשקל. הצג את התוצאה כפסקת טקסט רציפה.",
+                deepDiveUserQuery: (profile) => `בצע ניתוח עומק לנתוני הגולש והמלצת הציוד הבאה: ${profile}`,
+                explainTermSystemPrompt: (skill) => `אתה מדריך סנובורד ידידותי ומנוסה. הסבר את המונח הטכני הבא ב-50 מילים או פחות. התאם את ההסבר לרמת הגולש: ${skill}. השתמש בשפה פשוטה וברורה. התשובה חייבת להיות בעברית.`,
+                explainTermUserQuery: (term) => `הסבר את המונח: ${term}`,
+                imageGenPrompt: (profile) => `Minimalist, side profile line art illustration of a snowboard profile named: ${profile}. Use only black and white colors with subtle teal lines. Show the snow line (flat base). The image should clearly show the camber, rocker, or hybrid shape. No text, clean vector graphic style.`
+            }
+        };
+
+        setLogLevel('Debug');
+
+        // --- 2. בסיס נתונים פנימי (משתמש במפתחות אנגלית) ---
+        const gearData = {
+            boards: [
+                { model: { en: "Burton Custom", he: "ברטון קאסטום" }, gender: "Unisex", style: "all-mountain", flex: "medium-stiff", profile: "Directional Camber", minWeight: 60, maxWeight: 90, sizeRange: [154, 162], skill: "intermediate,advanced", mockup: "Burton Custom Design - Clean Black and White" },
+                { model: { en: "Salomon Sight", he: "סלומון סייט" }, gender: "Unisex", style: "all-mountain", flex: "medium-soft", profile: "Rock Out Camber", minWeight: 50, maxWeight: 75, sizeRange: [147, 158], skill: "beginner,intermediate", mockup: "Salomon Sight - Simple geometric pattern" },
+                { model: { en: "Lib Tech Skate Banana", he: "ליב טק סקייט בננה" }, gender: "Unisex", style: "park", flex: "soft", profile: "Banana Tech (Hybrid)", minWeight: 55, maxWeight: 85, sizeRange: [150, 156], skill: "intermediate,advanced", mockup: "Lib Tech Skate Banana - Bright graphic design" },
+                { model: { en: "Jones Flagship", he: "ג'ונס פלאגשיפ" }, gender: "Unisex", style: "freeride", flex: "stiff", profile: "Christie Camber (Directional)", minWeight: 70, maxWeight: 100, sizeRange: [158, 166], skill: "advanced,expert", mockup: "Jones Flagship - Minimalist mountain topography" },
+                { model: { en: "Arbor Shiloh", he: "ארבור שיילו" }, gender: "Unisex", style: "carving", flex: "stiff", profile: "Traditional Camber", minWeight: 65, maxWeight: 95, sizeRange: [156, 161], skill: "advanced,expert", mockup: "Arbor Shiloh - Wood veneer look" },
+                { model: { en: "Jones Twin Sister", he: "ג'ונס טווין סיסטר" }, gender: "Female", style: "all-mountain", flex: "medium", profile: "CamRock (Hybrid)", minWeight: 45, maxWeight: 70, sizeRange: [143, 152], skill: "intermediate,advanced", mockup: "Jones Twin Sister - Artistic Mountain Graphic" }
+            ],
+            bindings: [
+                { model: { en: "Union Flite Pro", he: "יוניון פלייט פרו" }, skill: "beginner,intermediate", style: { en: "Soft", he: "רך" }, sizeRangeEU: { 38: "S", 42: "M", 46: "L" } },
+                { model: { en: "Burton Cartel", he: "ברטון קרטל" }, skill: "intermediate,advanced", style: { en: "Medium", he: "בינוני" }, sizeRangeEU: { 40: "M", 43: "L" } },
+                { model: { en: "Union Atlas", he: "יוניון אטלס" }, skill: "advanced,expert", style: { en: "Stiff", he: "קשיח" }, sizeRangeEU: { 42: "M", 45: "L" } }
+            ],
+            boots: [
+                { model: { en: "Vans Aura OG", he: "ואנס אאורה OG" }, skill: "beginner,intermediate", flex: { en: "Medium-Soft", he: "בינוני-רך" }, sizeRangeEU: { 38: 40, 41: 43, 44: 46 } },
+                { model: { en: "ThirtyTwo TM-2", he: "ThirtyTwo TM-2" }, skill: "intermediate,advanced", flex: { en: "Medium", he: "בינוני" }, sizeRangeEU: { 40: 42, 43: 45 } },
+                { model: { en: "Burton Tourist", he: "ברטון טוריסט" }, skill: "advanced,expert", flex: { en: "Stiff", he: "קשיח" }, sizeRangeEU: { 42: 44, 45: 47 } }
+            ]
+        };
+
+        // --- 3. פונקציית עדכון שפה (i18n) ---
+        window.updateLanguageUI = () => {
+            const t = translations[currentLanguage];
+
+            // עדכון מטא ו-HTML
+            document.title = t.title;
+            document.documentElement.lang = currentLanguage;
+            document.documentElement.dir = t.dir;
+
+            // עדכון כפתורי שפה
+            document.getElementById('lang-btn-en').classList.toggle('active', currentLanguage === 'en');
+            document.getElementById('lang-btn-he').classList.toggle('active', currentLanguage === 'he');
+
+            // עדכון טקסטים סטטיים באמצעות data-key
+            document.querySelectorAll('[data-key]').forEach(el => {
+                const key = el.dataset.key;
+                if (t[key]) {
+                    el.textContent = t[key];
+                }
+            });
+
+            // עדכון Placeholders
+            document.getElementById('weight').placeholder = t.weightPlaceholder;
+            document.getElementById('height').placeholder = t.heightPlaceholder;
+            document.getElementById('shoePlaceholder').placeholder = t.shoePlaceholder; // תיקון ID
+
+            // פונקציית עזר למילוי <select>
+            const populateSelect = (selectId, options) => {
+                const select = document.getElementById(selectId);
+                const currentValue = select.value; // שמירת הערך הנוכחי
+                select.innerHTML = ''; // ניקוי
+                for (const value in options) {
+                    const option = document.createElement('option');
+                    option.value = value;
+                    option.textContent = options[value];
+                    select.appendChild(option);
+                }
+                // החזרת הערך אם הוא עדיין קיים
+                if (Array.from(select.options).some(opt => opt.value === currentValue)) {
+                    select.value = currentValue;
+                }
+            };
+            
+            // מילוי דינמי של <select>
+            populateSelect('skillLevel', t.skillOptions);
+            populateSelect('ridingStyle', t.styleOptions);
+            populateSelect('gender', t.genderOptions);
+
+            // עדכון כיווניות (RTL/LTR)
+            document.querySelectorAll('.rtl-space-reverse').forEach(el => {
+                el.classList.toggle('space-x-reverse', currentLanguage === 'he');
+                el.classList.toggle('space-x-4', currentLanguage === 'en');
+            });
+            document.querySelectorAll('.rtl-text-left').forEach(el => {
+                el.classList.toggle('text-left', currentLanguage === 'he');
+                el.classList.toggle('text-right', currentLanguage === 'en');
+            });
+            document.querySelectorAll('.rtl-mr-2').forEach(el => {
+                el.classList.toggle('mr-2', currentLanguage === 'he');
+                el.classList.toggle('ml-2', currentLanguage === 'en');
+            });
+            document.querySelectorAll('.rtl-ml-3').forEach(el => {
+                el.classList.toggle('ml-3', currentLanguage === 'he');
+                el.classList.toggle('mr-3', currentLanguage === 'en');
+            });
+
+             // עדכון תוכן ברירת מחדל אם קיים
+            const resultsDiv = document.getElementById('results');
+            if (resultsDiv.dataset.default === "true") {
+                resultsDiv.innerHTML = `<div class="text-center p-6 text-gray-400" data-key="resultsDefault">${t.resultsDefault}</div>`;
+            }
+        };
+
+        // פונקציית החלפת שפה
+        window.switchLanguage = (lang) => {
+            currentLanguage = lang;
+            localStorage.setItem('snowboardFinderLang', lang);
+            window.updateLanguageUI();
+        };
+
+        // --- פונקציות עזר (הצגת הודעות) ---
+        function showMessage(messageKey, type) {
+            const msgEl = document.getElementById('message-area');
+            if (!msgEl) return;
+            const message = translations[currentLanguage][messageKey] || messageKey;
+            
+            let bgColor;
+            let icon = '';
+            switch (type) {
+                case 'success': bgColor = 'bg-green-600/90'; icon = '✅'; break;
+                case 'error': bgColor = 'bg-red-600/90'; icon = '❌'; break;
+                case 'warning': bgColor = 'bg-yellow-600/90'; icon = '⚠️'; break;
+                case 'info': bgColor = 'bg-gray-600/90'; icon = 'ℹ️'; break;
+                default: bgColor = 'bg-gray-500/90';
+            }
+            
+            msgEl.className = `p-3 mb-4 rounded-lg text-white font-medium text-center ${bgColor} transition-opacity duration-300 opacity-100 shadow-lg`;
+            msgEl.textContent = `${icon} ${message}`;
+
+            setTimeout(() => {
+                msgEl.classList.replace('opacity-100', 'opacity-0');
+            }, 5000);
+        }
+
+        // --- לוגיקת Firebase ---
+        const initFirebase = async () => {
+            if (!firebaseConfig) {
+                showMessage("Firebase config not found.", 'error');
+                return;
+            }
+
+            try {
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                onAuthStateChanged(auth, (user) => {
+                    const uidEl = document.getElementById('user-id-val');
+                    if (user) {
+                        userId = user.uid;
+                        if(uidEl) uidEl.textContent = userId;
+                        showMessage("authSuccess", 'success');
+                    } else {
+                        userId = 'anonymous';
+                        if(uidEl) uidEl.textContent = translations[currentLanguage].authAnonymous;
+                    }
+                    isAuthReady = true;
+                    loadProfile(); 
+                });
+
+            } catch (error) {
+                console.error("Firebase Initialization Error:", error);
+                showMessage(`Firebase Init Error: ${error.message}`, 'error');
+            }
+        };
+
+        const getProfileRef = (uid) => {
+            return doc(db, `/artifacts/${appId}/users/${uid}/snowboard_profiles/current_profile`);
+        };
+
+        window.saveProfile = async () => {
+            if (!isAuthReady || !db || userId === 'anonymous') {
+                showMessage("authWaiting", 'warning');
+                return;
+            }
+
+            const profileData = {
+                weight: parseFloat(document.getElementById('weight').value),
+                height: parseFloat(document.getElementById('height').value),
+                shoeSize: parseFloat(document.getElementById('shoePlaceholder').value), // תיקון ID
+                // שמירת הערכים באנגלית
+                skillLevel: document.getElementById('skillLevel').value,
+                ridingStyle: document.getElementById('ridingStyle').value,
+                gender: document.getElementById('gender').value,
+                timestamp: new Date().toISOString(),
+                userId: userId
+            };
+
+            if (isNaN(profileData.weight) || isNaN(profileData.height) || isNaN(profileData.shoeSize)) {
+                showMessage("formError", 'warning');
+                return;
+            }
+            
+            try {
+                const profileRef = getProfileRef(userId);
+                await setDoc(profileRef, profileData);
+                showMessage("profileSaved", 'success');
+            } catch (e) {
+                console.error("Error saving document: ", e);
+                showMessage(translations[currentLanguage].profileErrorSave + e.message, 'error');
+            }
+        };
+
+        window.loadProfile = async () => {
+            if (!isAuthReady || !db || userId === 'anonymous') {
+                 return; 
+            }
+            
+            try {
+                const profileRef = getProfileRef(userId);
+                const docSnap = await getDoc(profileRef);
+
+                if (docSnap.exists()) {
+                    const data = docSnap.data();
+                    document.getElementById('weight').value = data.weight || '';
+                    document.getElementById('height').value = data.height || '';
+                    document.getElementById('shoePlaceholder').value = data.shoeSize || ''; // תיקון ID
+                    document.getElementById('skillLevel').value = data.skillLevel || 'intermediate';
+                    document.getElementById('ridingStyle').value = data.ridingStyle || 'all-mountain';
+                    document.getElementById('gender').value = data.gender || 'Unisex';
+                    showMessage("profileLoaded", 'success');
+                } else {
+                    showMessage("profileNotFound", 'info');
+                }
+            } catch (e) {
+                console.error("Error loading document: ", e);
+                showMessage(translations[currentLanguage].profileErrorLoad + e.message, 'error');
+            }
+        };
+        
+        // --- לוגיקת חישוב אורך ---
+        function calculateBoardLength(weight, height, skillLevel, ridingStyle, sizeRange) {
+            const weightChart = [
+                { maxWeight: 50, baseRange: [140, 150] },
+                { maxWeight: 65, baseRange: [148, 156] },
+                { maxWeight: 80, baseRange: [155, 163] },
+                { maxWeight: 95, baseRange: [161, 170] },
+                { maxWeight: 110, baseRange: [166, 175] },
+            ];
+            let baseMin = 150, baseMax = 160; 
+            
+            for (const entry of weightChart) {
+                if (weight <= entry.maxWeight) {
+                    baseMin = entry.baseRange[0];
+                    baseMax = entry.baseRange[1];
+                    break;
+                }
+            }
+             if (weight > 110) {
+                 baseMin = 168; baseMax = 180;
+             }
+            
+            let adjustment = 0;
+            if (ridingStyle === 'freeride' || ridingStyle === 'carving') {
+                adjustment = 2; 
+            } else if (ridingStyle === 'park') {
+                adjustment = -2;
+            }
+            
+            if (skillLevel === 'advanced' || skillLevel === 'expert') {
+                adjustment += 1;
+            }
+
+            let calculatedLength = Math.round(((baseMin + baseMax) / 2) + adjustment);
+
+            if (sizeRange && sizeRange.length === 2) {
+                calculatedLength = Math.max(calculatedLength, sizeRange[0]);
+                calculatedLength = Math.min(calculatedLength, sizeRange[1]);
+            }
+
+            return calculatedLength;
+        }
+
+        // --- לוגיקת יצירת תמונה (LLM) ---
+        async function generateBoardProfileImage(profileName, elementId) {
+            const imagePlaceholder = document.getElementById(elementId);
+            if (!imagePlaceholder) return;
+            const t = translations[currentLanguage];
+
+            const prompt = t.imageGenPrompt(profileName);
+            
+            imagePlaceholder.innerHTML = `<div class="text-center text-accent-secondary p-4 flex justify-center items-center"><svg class="animate-spin h-5 w-5 rtl-mr-2" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>${t.imgLoading}</div>`;
+
+            try {
+                const payload = { 
+                    instances: { prompt: prompt }, 
+                    parameters: { "sampleCount": 1 } 
+                };
+                const response = await fetch(IMAGE_API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                
+                if (!response.ok) throw new Error(t.deepDiveApiHttpError + response.status);
+                
+                const result = await response.json();
+                
+                if (result.predictions && result.predictions.length > 0 && result.predictions[0].bytesBase64Encoded) {
+                    const base64Data = result.predictions[0].bytesBase64Encoded;
+                    const imageUrl = `data:image/png;base64,${base64Data}`;
+                    imagePlaceholder.innerHTML = `<img src="${imageUrl}" alt="Board Profile Drawing - ${profileName}" class="board-profile-image">`;
+                } else {
+                    imagePlaceholder.innerHTML = `<div class="text-xs text-red-400 mt-2">${t.imgErrorCreate}</div>`;
+                }
+            } catch (error) {
+                console.error("Image generation error:", error);
+                imagePlaceholder.innerHTML = `<div class="text-xs text-red-400 mt-2">${t.imgErrorLoad}</div>`;
+            }
+        }
+        
+        // --- פונקציית חיפוש ראשית ---
+        window.findBestGear = () => {
+            const t = translations[currentLanguage];
+            const weight = parseFloat(document.getElementById('weight').value);
+            const height = parseFloat(document.getElementById('height').value);
+            const shoeSize = parseFloat(document.getElementById('shoePlaceholder').value); // תיקון ID
+            const skillLevel = document.getElementById('skillLevel').value;
+            const ridingStyle = document.getElementById('ridingStyle').value;
+            const gender = document.getElementById('gender').value;
+
+            if (isNaN(weight) || isNaN(height) || isNaN(shoeSize)) {
+                showMessage("formError", 'warning');
+                document.getElementById('results').innerHTML = `<div class="text-center p-6 text-gray-400" data-key="resultsDefault">${t.resultsDefault}</div>`;
+                document.getElementById('results').dataset.default = "true";
+                return;
+            }
+            
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.dataset.default = "false";
+            resultsDiv.innerHTML = `<div class="text-center p-6 text-accent-secondary flex justify-center items-center"><svg class="animate-spin h-5 w-5 rtl-mr-2" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>${t.resultsLoading}</div>`;
+            
+            const boardRecommendations = gearData.boards
+                .filter(b => b.minWeight <= weight && b.maxWeight >= weight)
+                .filter(b => b.style === ridingStyle || ridingStyle === "all-mountain") 
+                .filter(b => b.gender === gender || b.gender === "Unisex")
+                .sort((a, b) => (b.skill.includes(skillLevel) ? 1 : 0) - (a.skill.includes(skillLevel) ? 1 : 0));
+
+            let recommendedBoard;
+            if (boardRecommendations.length > 0) {
+                recommendedBoard = boardRecommendations[0];
+            } else {
+                recommendedBoard = { model: {en: t.modelNotFound, he: t.modelNotFound}, style: "all-mountain", flex: "medium", profile: "N/A", mockup: "", sizeRange: [150, 160] };
+            }
+
+            const calculatedLength = calculateBoardLength(weight, height, skillLevel, ridingStyle, recommendedBoard.sizeRange);
+            const boardSize = `${calculatedLength} cm (Range: ${recommendedBoard.sizeRange[0]}-${recommendedBoard.sizeRange[1]} cm)`;
+
+            lastRecommendedBoard = {
+                model: recommendedBoard.model[currentLanguage],
+                size: boardSize,
+                style: t.styleOptions[recommendedBoard.style],
+                flex: recommendedBoard.flex, // This needs translation or to be a key
+                profile: recommendedBoard.profile, 
+                skillLevel: skillLevel,
+                mockup: recommendedBoard.mockup,
+                gender: gender
+            };
+
+            // Bindings
+            let recommendedBinding = { model: {en: t.modelNotFound, he: t.modelNotFound}, size: "N/A", style: {en: "N/A", he: "N/A"} };
+            const bindingCandidates = gearData.bindings.filter(b => b.skill.includes(skillLevel));
+            if (bindingCandidates.length > 0) {
+                for (const candidate of bindingCandidates) {
+                    const sizes = candidate.sizeRangeEU;
+                    for (const sizeKey in sizes) {
+                        if (shoeSize <= parseInt(sizeKey)) {
+                            recommendedBinding = { ...candidate, size: sizes[sizeKey] };
+                            break;
+                        }
+                    }
+                    if (recommendedBinding.size !== "N/A") break;
+                }
+            }
+
+            // Boots
+            let recommendedBoot = { model: {en: t.modelNotFound, he: t.modelNotFound}, flex: {en: "N/A", he: "N/A"}, size: "N/A" };
+            const bootCandidates = gearData.boots.filter(b => b.skill.includes(skillLevel));
+            if (bootCandidates.length > 0) {
+                 recommendedBoot = bootCandidates[0];
+                 let bootSize = "N/A";
+                 const sizes = recommendedBoot.sizeRangeEU;
+                 for (const minSize in sizes) {
+                    if (shoeSize >= parseInt(minSize) && shoeSize <= sizes[minSize]) {
+                        bootSize = `${shoeSize} (Range ${minSize}-${sizes[minSize]} EU)`;
+                        break;
+                    }
+                 }
+                 recommendedBoot.size = bootSize;
+            }
+
+            const imagePlaceholderId = `board-img-${Date.now()}`;
+            
+            resultsDiv.innerHTML = `
+                <h3 class="text-xl uppercase-header text-accent-secondary border-b border-accent-primary pb-3 mb-6" data-key="resultsTitle">${t.resultsTitle}</h3>
+                
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+                    ${renderCard(t.cardBoard, recommendedBoard.model[currentLanguage], [
+                        { labelKey: "boardLength", value: boardSize },
+                        { labelKey: "boardStyle", value: t.styleOptions[recommendedBoard.style] },
+                        { labelKey: "boardFlex", value: recommendedBoard.flex, term: 'Board Flex' }, 
+                        { labelKey: "boardProfile", value: recommendedBoard.profile, term: 'Board Profile', visualId: imagePlaceholderId } 
+                    ], recommendedBoard.mockup)}
+                    
+                    ${renderCard(t.cardBindings, recommendedBinding.model[currentLanguage], [
+                        { labelKey: "bindingSize", value: recommendedBinding.size },
+                        { labelKey: "bindingStiffness", value: recommendedBinding.style[currentLanguage], term: 'Binding Stiffness' }
+                    ])}
+                    
+                    ${renderCard(t.cardBoots, recommendedBoot.model[currentLanguage], [
+                        { labelKey: "bootSize", value: recommendedBoot.size },
+                        { labelKey: "bootFlex", value: recommendedBoot.flex[currentLanguage], term: 'Boot Flex' }
+                    ])}
+                </div>
+                
+                <div class="text-center mt-4">
+                    <button onclick="generateDeepDiveAnalysis()"
+                        id="deep-dive-btn"
+                        class="px-8 py-3 bg-gemini-magenta text-text-light font-extrabold rounded-sm shadow-subtle hover:bg-gemini-magenta/80 transition duration-200 disabled:opacity-50 disabled:cursor-not-allowed uppercase-header"
+                        data-key="deepDiveBtn">
+                        ${t.deepDiveBtn}
+                    </button>
+                </div>
+
+                <div id="deep-dive-result" class="mt-6 p-6 bg-card-bg/70 rounded-md border border-gemini-magenta/50 hidden text-text-light shadow-subtle"></div>
+                
+                <div id="explanation-modal" class="fixed inset-0 bg-bg-main/90 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
+                    <div class="bg-card-bg p-6 rounded-md shadow-lg max-w-lg w-full border border-accent-primary">
+                        <div class="flex justify-between items-center border-b pb-2 mb-4 border-accent-primary">
+                            <h4 class="text-xl font-bold text-accent-secondary uppercase-header" data-key="termExplainerTitle">${t.termExplainerTitle}</h4>
+                            <button onclick="document.getElementById('explanation-modal').classList.add('hidden')" class="text-gray-400 hover:text-accent-secondary text-2xl leading-none">&times;</button>
+                        </div>
+                        <div id="explanation-content" class="text-text-light"></div>
+                    </div>
+                </div>
+            `;
+            
+            if (recommendedBoard.profile !== 'N/A') {
+                generateBoardProfileImage(recommendedBoard.profile, imagePlaceholderId);
+            }
+
+            showMessage("profileLoaded", 'success'); // Using a different key might be better
+        };
+
+        function renderCard(title, model, details, mockupText = null) {
+            const isMissing = model === translations[currentLanguage].modelNotFound;
+            const t = translations[currentLanguage];
+            
+            return `
+                <div class="bg-card-bg p-6 rounded-md shadow-subtle transition duration-300 transform hover:scale-[1.02] ${isMissing ? 'border-red-500 border-t-2' : 'border-t-2 border-accent-secondary/50'}">
+                    
+                    ${title === t.cardBoard && mockupText ? 
+                        `<div class="board-mock-visual">
+                            <svg width="100" height="100" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg" class="text-accent-secondary">
+                                <rect x="5" y="10" width="90" height="80" rx="5" stroke="currentColor" stroke-width="2"/>
+                                <text x="50" y="55" font-size="10" fill="#A0AEC0" text-anchor="middle" data-key="boardMockup">${t.boardMockup}</text>
+                                <text x="50" y="68" font-size="7" fill="#4B5563" text-anchor="middle">${mockupText}</text>
+                            </svg>
+                        </div>` : ''
+                    }
+
+                    <h4 class="text-lg uppercase-header mb-3 text-accent-secondary">${title}</h4>
+                    <p class="text-2xl font-extrabold text-text-light mb-4">${model}</p>
+                    
+                    ${details.map(detail => `
+                        <div class="flex flex-wrap justify-between items-start border-b border-accent-primary py-2">
+                            <span class="text-sm text-gray-400 flex items-center uppercase-header tracking-wider">
+                                ${t[detail.labelKey]}:
+                                ${detail.term ? `<button onclick="explainTerm('${detail.term}')" class="p-1 text-xs text-gemini-magenta hover:text-action-green transition duration-150 transform hover:scale-110 rtl-mr-2">?</button>` : ''}
+                            </span>
+                            <span class="text-sm font-medium text-text-light w-1/2 rtl-text-left">${detail.value}</span>
+                        </div>
+                    `).join('')}
+
+                    ${details.find(d => d.visualId) ? `
+                        <div class="pt-4 border-t border-accent-primary mt-4">
+                            <span class="text-sm text-gray-400 block mb-1 uppercase-header tracking-wider" data-key="boardProfileDrawing">${t.boardProfileDrawing}</span>
+                            <div id="${details.find(d => d.visualId).visualId}" class="min-h-[120px] flex items-center justify-center text-sm text-gray-500" data-key="boardProfileLoading">${t.boardProfileLoading}</div>
+                        </div>
+                    ` : ''}
+
+                </div>
+            `;
+        }
+
+        window.explainTerm = async (term) => {
+            const modal = document.getElementById('explanation-modal');
+            const contentDiv = document.getElementById('explanation-content');
+            const t = translations[currentLanguage];
+            
+            contentDiv.innerHTML = `<div class="text-center text-accent-secondary flex justify-center items-center"><svg class="animate-spin h-5 w-5 rtl-mr-2" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>${t.termLoading}</div>`;
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            
+            const skillLevel = lastRecommendedBoard ? lastRecommendedBoard.skillLevel : 'intermediate';
+
+            const systemPrompt = t.explainTermSystemPrompt(skillLevel);
+            const userQuery = t.explainTermUserQuery(term);
+
+            const payload = {
+                contents: [{ parts: [{ text: userQuery }] }],
+                systemInstruction: { parts: [{ text: systemPrompt }] },
+            };
+            
+            try {
+                const response = await fetch(DEEP_DIVE_API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!response.ok) throw new Error(t.deepDiveApiHttpError + response.status);
+                const result = await response.json();
+                const text = result.candidates?.[0]?.content?.parts?.[0]?.text || t.termError;
+                
+                contentDiv.innerHTML = `<p>${text}</p>`;
+
+            } catch (error) {
+                console.error("Explanation generation error:", error);
+                contentDiv.innerHTML = `<p class="text-red-400">${t.termApiError}</p>`;
+            }
+        }
+        
+        window.generateDeepDiveAnalysis = async () => {
+            const deepDiveDiv = document.getElementById('deep-dive-result');
+            const button = document.getElementById('deep-dive-btn');
+            const t = translations[currentLanguage];
+
+            if (!lastRecommendedBoard || lastRecommendedBoard.model === t.modelNotFound) {
+                showMessage("deepDiveError", 'warning');
+                return;
+            }
+            
+            deepDiveDiv.classList.remove('hidden');
+            deepDiveDiv.innerHTML = `<div class="text-center text-accent-secondary p-4 flex justify-center items-center"><svg class="animate-spin rtl-ml-3 h-5 w-5 text-accent-secondary" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>${t.deepDiveLoading}</div>`;
+            button.disabled = true;
+            button.style.opacity = 0.5;
+
+            const weight = document.getElementById('weight').value;
+            const height = document.getElementById('height').value;
+            const skillLevel = document.getElementById('skillLevel').value;
+            const ridingStyle = document.getElementById('ridingStyle').value;
+            const gender = document.getElementById('gender').value;
+            
+            const userProfileText = `
+                Rider Data:
+                - Weight: ${weight} kg
+                - Height: ${height} cm
+                - Level: ${skillLevel}
+                - Preferred Style: ${ridingStyle}
+                - Gender: ${gender}
+            
+                Recommended Gear:
+                - Model: ${lastRecommendedBoard.model}
+                - Recommended Length: ${lastRecommendedBoard.size}
+                - Model Style: ${lastRecommendedBoard.style}
+                - Model Flex: ${lastRecommendedBoard.flex}
+                - Board Profile: ${lastRecommendedBoard.profile} 
+            `;
+
+            const systemPrompt = t.deepDiveSystemPrompt;
+            const userQuery = t.deepDiveUserQuery(userProfileText);
+
+            const payload = {
+                contents: [{ parts: [{ text: userQuery }] }],
+                systemInstruction: { parts: [{ text: systemPrompt }] },
+            };
+            
+            const maxRetries = 3;
+            let responseText = t.deepDiveApiError;
+
+            for (let i = 0; i < maxRetries; i++) {
+                try {
+                    const response = await fetch(DEEP_DIVE_API_URL, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    if (!response.ok) throw new Error(t.deepDiveApiHttpError + response.status);
+                    const result = await response.json();
+                    const candidate = result.candidates?.[0];
+                    if (candidate && candidate.content?.parts?.[0]?.text) {
+                        responseText = candidate.content.parts[0].text;
+                        break; // Success
+                    } else {
+                         throw new Error(t.deepDiveApiStructError);
+                    }
+                } catch (error) {
+                    console.error(`Attempt ${i + 1} failed:`, error);
+                    responseText = t.apiConnectingError;
+                    if (i < maxRetries - 1) {
+                        await new Promise(resolve => setTimeout(resolve, 1000 * Math.pow(2, i))); 
+                    } else {
+                        showMessage("deepDiveApiRetryError", 'error');
+                    }
+                }
+            }
+
+            deepDiveDiv.innerHTML = `<h4 class="text-xl font-bold text-accent-secondary mb-2 uppercase-header tracking-wider">${t.termExplainerTitle}</h4><p class="text-text-light leading-relaxed">${responseText.replace(/\n/g, '<br>')}</p>`;
+            button.disabled = false;
+            button.style.opacity = 1;
+        }
+        
+        // --- חשיפת פונקציות גלובליות וטעינה ---
+        window.switchLanguage = switchLanguage;
+        window.saveProfile = saveProfile;
+        window.loadProfile = loadProfile;
+        window.findBestGear = findBestGear;
+        window.generateDeepDiveAnalysis = generateDeepDiveAnalysis;
+        window.explainTerm = explainTerm;
+
+        window.addEventListener('load', () => {
+             initFirebase();
+             // הפעלת השפה בעת טעינה
+             window.updateLanguageUI();
+
+             document.getElementById('find-gear-btn').addEventListener('click', findBestGear);
+             document.getElementById('save-profile-btn').addEventListener('click', saveProfile);
+             document.getElementById('load-profile-btn').addEventListener('click', loadProfile);
+        });
+
+    </script>
+</head>
+<body class="bg-bg-main p-4 md:p-12">
+
+    <div class="max-w-5xl mx-auto">
+        
+        <!-- כפתורי החלפת שפה -->
+        <div class="text-right mb-4">
+            <button id="lang-btn-en" onclick="switchLanguage('en')" class="lang-btn text-gray-400 hover:text-white p-2 text-sm font-medium transition-colors">English</button>
+            <span class="text-gray-600">|</span>
+            <button id="lang-btn-he" onclick="switchLanguage('he')" class="lang-btn text-gray-400 hover:text-white p-2 text-sm font-medium transition-colors">עברית</button>
+        </div>
+
+        <!-- 1. HERO SECTION -->
+        <div class="relative mb-10 overflow-hidden rounded-md shadow-xl border border-accent-primary/50 h-64 bg-gray-800 flex flex-col justify-center items-center">
+            <svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" class="absolute inset-0">
+                <defs><linearGradient id="snowGradient" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" style="stop-color:#F3F4F6;stop-opacity:1" /><stop offset="100%" style="stop-color:#A0AEC0;stop-opacity:1" /></linearGradient></defs>
+                <path d="M0 100 L25 30 L50 80 L75 10 L100 100 Z" fill="url(#snowGradient)" opacity="0.8"/>
+            </svg>
+            <div class="absolute inset-0 bg-bg-main/50 flex flex-col justify-center items-center p-8">
+                <h1 class="text-5xl md:text-7xl uppercase-header text-snow-light tracking-widest" data-key="heroTitle">FREE RIDE</h1>
+                <h2 class="text-lg md:text-2xl uppercase-header text-accent-secondary tracking-widest mt-2" data-key="heroSubtitle">Where gear meets the mountain.</h2>
+            </div>
+        </div>
+
+        <!-- כותרת ואימות -->
+        <header class="text-center mb-10 p-6 bg-card-bg/90 rounded-md shadow-subtle border-b border-accent-primary">
+            <h1 class="text-4xl md:text-5xl uppercase-header text-text-light mb-4 tracking-widest" data-key="headerTitle">The Complete Gear Guide</h1>
+            <p class="text-gray-400 text-sm tracking-widest uppercase-header" data-key="headerSubtitle">Find Your Gear DNA</p>
+            <div class="mt-4 text-xs text-gray-500 tracking-wider">
+                <span data-key="uidLabel">UID:</span> <span id="user-id-val" data-key="uidLoading">...Authenticating...</span>
+            </div>
+        </header>
+
+        <!-- אזור הודעות -->
+        <div id="message-area" class="opacity-0 transition-opacity duration-300"></div>
+
+        <!-- טופס קלט משתמש -->
+        <div class="bg-card-bg p-8 rounded-md shadow-subtle mb-10 border border-accent-primary/50">
+            <h2 class="text-xl uppercase-header text-accent-secondary mb-6 pb-2 border-b border-accent-primary" data-key="formTitle">1. Rider Profile</h2>
+            
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
+                <input type="number" id="weight" class="w-full p-3 bg-bg-main text-text-light border border-accent-primary focus:border-action-green focus:ring-1 focus:ring-action-green rounded-sm placeholder-gray-500" placeholder="Weight (kg)">
+                <input type="number" id="height" class="w-full p-3 bg-bg-main text-text-light border border-accent-primary focus:border-action-green focus:ring-1 focus:ring-action-green rounded-sm placeholder-gray-500" placeholder="Height (cm)">
+                <input type="number" id="shoePlaceholder" class="w-full p-3 bg-bg-main text-text-light border border-accent-primary focus:border-action-green focus:ring-1 focus:ring-action-green rounded-sm placeholder-gray-500" placeholder="Shoe Size (EU)">
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mt-6">
+                <div>
+                    <label for="skillLevel" class="block text-sm font-medium text-gray-400 mb-2 uppercase-header" data-key="skillLabel">Riding Level</label>
+                    <select id="skillLevel" class="w-full p-3 border border-accent-primary rounded-sm bg-bg-main text-text-light focus:ring-action-green focus:border-action-green transition duration-200">
+                        <!-- יתמלא ע"י JS -->
+                    </select>
+                </div>
+                <div>
+                    <label for="ridingStyle" class="block text-sm font-medium text-gray-400 mb-2 uppercase-header" data-key="styleLabel">Preferred Style</label>
+                    <select id="ridingStyle" class="w-full p-3 border border-accent-primary rounded-sm bg-bg-main text-text-light focus:ring-action-green focus:border-action-green transition duration-200">
+                        <!-- יתמלא ע"י JS -->
+                    </select>
+                </div>
+                <div>
+                    <label for="gender" class="block text-sm font-medium text-gray-400 mb-2 uppercase-header" data-key="genderLabel">Gender</label>
+                    <select id="gender" class="w-full p-3 border border-accent-primary rounded-sm bg-bg-main text-text-light focus:ring-action-green focus:border-action-green transition duration-200">
+                        <!-- יתמלא ע"י JS -->
+                    </select>
+                </div>
+            </div>
+
+            <div class="mt-10 flex flex-col md:flex-row justify-between space-y-4 md:space-y-0 rtl-space-reverse">
+                <button id="find-gear-btn" 
+                        class="flex-1 px-8 py-4 bg-action-green text-bg-main font-extrabold text-lg rounded-sm shadow-subtle hover:bg-action-green/80 transition duration-200 uppercase-header"
+                        data-key="findGearBtn">
+                    FIND YOUR GEAR
+                </button>
+                <div class="flex rtl-space-reverse">
+                    <button id="save-profile-btn" 
+                            class="px-4 py-3 bg-bg-main text-gray-400 border border-accent-primary rounded-sm hover:border-text-light transition duration-200 uppercase-header text-sm"
+                            data-key="saveProfileBtn">
+                        Save
+                    </button>
+                    <button id="load-profile-btn" 
+                            class="px-4 py-3 bg-bg-main text-gray-400 border border-accent-primary rounded-sm hover:border-text-light transition duration-200 uppercase-header text-sm"
+                            data-key="loadProfileBtn">
+                        Load
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div id="results" class="bg-card-bg p-8 rounded-md shadow-subtle border border-accent-primary/50" data-default="true">
+             <div class="text-center p-6 text-gray-400" data-key="resultsDefault">
+                Your gear recommendations will appear here.
+            </div>
+        </div>
+
+    </div>
+
+</body>
+</html>
+
